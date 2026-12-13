@@ -21,6 +21,10 @@
   <!-- Lucide Icons -->
   <script src="https://unpkg.com/lucide@latest"></script>
 
+  <!-- Firebase App & Firestore Real-Time Cloud SDK -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
   <style>
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; margin: 0; padding: 0; }
     html, body {
@@ -410,9 +414,9 @@
 
       <!-- Bottom System Status & Role Switch -->
       <div class="flex flex-col items-center gap-3 w-full px-2">
-        <div class="flex flex-col items-center" title="Cloud Storage Synced">
-          <span id="cloud-sync-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_10px_#34D399]"></span>
-          <span id="cloud-sync-label" class="text-[9px] font-mono text-emerald-400 mt-1">SYNCED</span>
+        <div class="flex flex-col items-center" title="Google Firebase Cloud Sync">
+          <span id="cloud-sync-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shadow-[0_0_10px_#FBBF24]"></span>
+          <span id="cloud-sync-label" class="text-[9px] font-mono text-amber-400 mt-1">LINKING</span>
         </div>
         <button onclick="openRoleModal()" class="w-10 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 flex items-center justify-center text-xs font-bold text-amber-400 transition" title="Login / Switch Account">
           <span id="rail-avatar-initials">AY</span>
@@ -1031,32 +1035,60 @@
   <!-- ===================================================================== -->
   <script>
     // -----------------------------------------------------------------------
-    // 1. NON-CUMULATIVE 5-LEVEL COMMISSION & DAILY CARD CAP RULES
+    // 1. NON-CUMULATIVE 5-LEVEL COMMISSION, CREDENTIALS & FIREBASE CLOUD
     // -----------------------------------------------------------------------
     const LEVEL_RULES = {
       1: { margin: 0.20, target: 20, dailyCap: 3, reward: '20% Margin' },
       2: { margin: 0.25, target: 50, dailyCap: 5, reward: '25% Margin' },
       3: { margin: 0.30, target: 75, dailyCap: 10, reward: '30% Margin' },
       4: { margin: 0.35, target: 100, dailyCap: 15, reward: '35% Margin' },
-      5: { margin: 0.40, target: 999, dailyCap: 20, reward: '40% + Mega Company Reward' }
+      5: { margin: 0.40, target: 150, dailyCap: 20, reward: '40% Margin + Mega Company Gift' }
     };
 
-    const ADMIN_CREDENTIALS = { id: 'ADMIN', pass: 'AYUSH@2026' };
+    const ADMIN_CREDENTIALS = {
+      id: 'ADMIN',
+      pass: 'AYUSH@2026'
+    };
 
     const BARMER_ZONES = [
-      { name: 'Station Road', coords: [71.3982, 25.7515] },
-      { name: 'Sadar Bazaar', coords: [71.3935, 25.7540] },
-      { name: 'Mahaveer Nagar', coords: [71.4045, 25.7460] },
-      { name: 'Chohtan Road', coords: [71.3855, 25.7445] }
+      { name: 'Station Road', coords: [71.3967, 25.7521] },
+      { name: 'Sadar Bazaar', coords: [71.3924, 25.7495] },
+      { name: 'Mahaveer Nagar', coords: [71.4048, 25.7562] },
+      { name: 'Chohtan Road', coords: [71.3855, 25.7418] }
     ];
 
-    // 100% Clean Production State (Persisted locally & synced across tabs)
+    // 100% Clean Production State (Synced with Google Cloud Firestore)
     const STORAGE_KEY = 'business_growth_barmer_v3';
     const CLEAN_STATE = {
       currentRole: 'admin',
       agents: [],
       sales: []
     };
+
+    // Initialize Real-Time Firebase Cloud Database (business-growth-58744)
+    const firebaseConfig = {
+      apiKey: "AIzaSyDGgifbpnKAgZJh3Y6sHIlYKm4dFb7ZjLg",
+      authDomain: "business-growth-58744.firebaseapp.com",
+      projectId: "business-growth-58744",
+      storageBucket: "business-growth-58744.firebasestorage.app",
+      messagingSenderId: "104380176177",
+      appId: "1:104380176177:web:1a14b64be5282efb8bc210",
+      measurementId: "G-NYPZZ4CRY5"
+    };
+
+    let cloudDb = null;
+    let cloudDocRef = null;
+    try {
+      if (typeof firebase !== 'undefined') {
+        if (!firebase.apps.length) {
+          firebase.initializeApp(firebaseConfig);
+        }
+        cloudDb = firebase.firestore();
+        cloudDocRef = cloudDb.collection('business_growth_erp').doc('barmer_hq_state');
+      }
+    } catch (err) {
+      console.warn('Firebase init fallback:', err);
+    }
 
     function loadAppState() {
       try {
@@ -1075,6 +1107,21 @@
 
     let appState = loadAppState();
 
+    function updateSyncBadge(statusText, isLive) {
+      const dot = document.getElementById('cloud-sync-dot');
+      const lbl = document.getElementById('cloud-sync-label');
+      if (dot && lbl) {
+        lbl.textContent = statusText;
+        if (isLive) {
+          dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_10px_#34D399]';
+          lbl.className = 'text-[9px] font-mono text-emerald-400 mt-1';
+        } else {
+          dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse';
+          lbl.className = 'text-[9px] font-mono text-amber-400 mt-1';
+        }
+      }
+    }
+
     function saveAppState() {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
@@ -1082,6 +1129,44 @@
         console.warn('Storage save warning:', e);
       }
       updateGlobalHUD();
+
+      // Push live changes to Google Cloud Firestore (shared across all phones)
+      if (cloudDocRef) {
+        updateSyncBadge('SAVING', false);
+        cloudDocRef.set({
+          agents: appState.agents,
+          sales: appState.sales,
+          updatedAt: Date.now()
+        }, { merge: true })
+        .then(() => updateSyncBadge('LIVE DB', true))
+        .catch((err) => {
+          console.error('Firestore write error:', err);
+          updateSyncBadge('OFFLINE', false);
+        });
+      }
+    }
+
+    function startCloudRealtimeListener() {
+      if (!cloudDocRef) return;
+      cloudDocRef.onSnapshot((docSnap) => {
+        if (docSnap.exists) {
+          const data = docSnap.data();
+          appState.agents = Array.isArray(data.agents) ? data.agents : [];
+          appState.sales = Array.isArray(data.sales) ? data.sales : [];
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+          updateHeaderIdentity();
+          renderDashboards();
+          renderStreetRedPins();
+          updateGlobeStatus();
+          updateSyncBadge('LIVE DB', true);
+        } else {
+          // Initialize first clean cloud record
+          saveAppState();
+        }
+      }, (err) => {
+        console.warn('Firestore snapshot error:', err);
+        updateSyncBadge('LOCAL', false);
+      });
     }
 
     // Listen to storage updates across multiple tabs
@@ -1934,9 +2019,21 @@
       if (!file) return;
       const reader = new FileReader();
       reader.onload = function(evt) {
-        capturedPhotoData = evt.target.result;
-        document.getElementById('camera-status-text').textContent = `✓ Live Photo Captured (${file.name})`;
-        document.getElementById('camera-status-text').classList.add('text-emerald-400');
+        // Compress live photo so Firestore sync stays ultra-fast (<120KB)
+        const img = new Image();
+        img.onload = function() {
+          const canvas = document.createElement('canvas');
+          const maxW = 640;
+          const scale = Math.min(1, maxW / img.width);
+          canvas.width = img.width * scale;
+          canvas.height = img.height * scale;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          capturedPhotoData = canvas.toDataURL('image/jpeg', 0.72);
+          document.getElementById('camera-status-text').textContent = `✓ Live Photo Captured & Compressed (${file.name})`;
+          document.getElementById('camera-status-text').classList.add('text-emerald-400');
+        };
+        img.src = evt.target.result;
       };
       reader.readAsDataURL(file);
     }
@@ -2196,6 +2293,7 @@
       updateGlobalHUD();
       initDeeper3DGlobe();
       captureLiveGPS();
+      startCloudRealtimeListener();
     };
   </script>
 </body>
